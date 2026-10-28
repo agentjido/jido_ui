@@ -126,11 +126,78 @@ defmodule Jido.UI.Builder do
   @doc "Returns the JSON Schema for one complete candidate Definition."
   @spec output_schema(Catalog.t() | module()) :: {:ok, map()} | {:error, Error.t()}
   def output_schema(catalog) do
-    with {:ok, catalog} <- Catalog.resolve(catalog),
-         {:ok, document} <- Catalog.document(catalog) do
-      schema = definition_output_schema(catalog, document["components"])
+    with {:ok, catalog} <- Catalog.resolve(catalog) do
+      schema = definition_output_schema(catalog, catalog.document["components"])
 
       with :ok <- Jido.UI.JSON.validate(schema), do: {:ok, schema}
+    end
+  end
+
+  @doc "Validates and freezes one complete candidate through the Builder Agent lifecycle."
+  @spec freeze_candidate(map(), keyword()) ::
+          {:ok, %{release: Release.t(), state: map(), audit: map()}}
+          | {:error, term()}
+  def freeze_candidate(candidate, opts)
+      when is_map(candidate) and not is_struct(candidate) and is_list(opts) do
+    if Keyword.keyword?(opts) do
+      with {:ok, application_id} <- builder_option(opts, :application_id),
+           {:ok, goal} <- builder_option(opts, :goal),
+           {:ok, catalog} <- builder_catalog(opts),
+           {:ok, agent} <-
+             Agent.instantiate(
+               id: Keyword.get(opts, :agent_id, "ui-builder-#{Jido.generate_id()}")
+             ),
+           context <- catalog_context!(catalog),
+           {:ok, start_signal} <-
+             Agent.start_signal(
+               %{
+                 application_id: application_id,
+                 goal: goal,
+                 catalog: catalog.id,
+                 source: Keyword.get(opts, :source, %{}),
+                 source_state_revision: Keyword.get(opts, :source_state_revision)
+               },
+               id: Keyword.get(opts, :build_id, Jido.generate_id())
+             ),
+           {:ok, started, _directives} <- Agent.cmd(agent, start_signal, context: context),
+           {:ok, propose_signal} <- propose_signal(candidate),
+           {:ok, proposed, _directives} <-
+             Agent.cmd(started, propose_signal, context: context),
+           :ok <- valid_candidate(proposed.state),
+           {:ok, freeze_signal} <- freeze_signal(Keyword.get(opts, :metadata, %{})),
+           {:ok, frozen, _directives} <-
+             Agent.cmd(proposed, freeze_signal, context: context),
+           {:ok, audit} <- audit_document(frozen.state) do
+        {:ok, %{release: frozen.state.release, state: frozen.state, audit: audit}}
+      end
+    else
+      invalid(:invalid_options, "Builder options must be a keyword list", %{options: opts})
+    end
+  end
+
+  def freeze_candidate(_candidate, opts) do
+    invalid(:invalid_builder_candidate, "Builder candidate and options are invalid", %{
+      options: opts
+    })
+  end
+
+  @doc "Returns a portable audit document for one Builder state."
+  @spec audit_document(map()) :: {:ok, map()} | {:error, Error.t()}
+  def audit_document(state) do
+    with {:ok, state} <- parse_builder_state(state),
+         {:ok, release} <- encode_optional_release(state.release) do
+      document = %{
+        "status" => state.status,
+        "build" => state.build,
+        "proposal_revision" => state.proposal_revision,
+        "draft" => state.draft,
+        "definition" => state.definition,
+        "diagnostics" => state.diagnostics,
+        "release" => release,
+        "active_release_id" => state.active_release_id
+      }
+
+      with :ok <- Jido.UI.JSON.validate(document), do: {:ok, document}
     end
   end
 
@@ -145,6 +212,35 @@ defmodule Jido.UI.Builder do
 
   @doc false
   def activate_schema, do: @activate_schema
+
+  defp builder_option(opts, key) do
+    case Keyword.get(opts, key) do
+      value when is_binary(value) and value != "" ->
+        {:ok, value}
+
+      value ->
+        invalid(:invalid_options, "Builder option is required", %{option: key, value: value})
+    end
+  end
+
+  defp builder_catalog(opts) do
+    case Keyword.fetch(opts, :catalog) do
+      {:ok, catalog} -> Catalog.resolve(catalog)
+      :error -> invalid(:invalid_options, "Builder Catalog is required", %{option: :catalog})
+    end
+  end
+
+  defp valid_candidate(%{status: "valid"}), do: :ok
+
+  defp valid_candidate(%{} = state) do
+    invalid(:invalid_builder_candidate, "Builder candidate did not pass validation", %{
+      status: state.status,
+      diagnostics: state.diagnostics
+    })
+  end
+
+  defp encode_optional_release(nil), do: {:ok, nil}
+  defp encode_optional_release(%Release{} = release), do: Release.encode(release)
 
   @doc false
   def begin_build(input, context) do
@@ -424,23 +520,21 @@ defmodule Jido.UI.Builder do
   end
 
   defp authoring_catalog_document(catalog) do
-    with {:ok, document} <- Catalog.document(catalog) do
-      capabilities =
-        Map.new(catalog.capabilities, fn {id, capability} ->
-          {id,
-           %{
-             "accepts" => capability.accepts,
-             "risk" => Atom.to_string(capability.risk)
-           }}
-        end)
+    capabilities =
+      Map.new(catalog.capabilities, fn {id, capability} ->
+        {id,
+         %{
+           "accepts" => capability.accepts,
+           "risk" => Atom.to_string(capability.risk)
+         }}
+      end)
 
-      {:ok,
-       %{
-         "id" => catalog.id,
-         "components" => document["components"],
-         "capabilities" => capabilities
-       }}
-    end
+    {:ok,
+     %{
+       "id" => catalog.id,
+       "components" => catalog.document["components"],
+       "capabilities" => capabilities
+     }}
   end
 
   defp definition_output_schema(catalog, component_schemas) do

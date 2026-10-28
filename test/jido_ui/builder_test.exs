@@ -102,6 +102,27 @@ defmodule Jido.UI.BuilderTest do
     assert persisted.state.releases[release.id] == release
   end
 
+  test "the one-shot Builder lifecycle returns a frozen Release and portable audit", context do
+    assert {:ok, result} =
+             Builder.freeze_candidate(
+               candidate(%{"label" => "Continue", "variant" => "primary"}),
+               application_id: "jidoka/harness",
+               goal: "Build one agent task view",
+               catalog: context.catalog,
+               source: %{"actor_id" => "actor-1"},
+               source_state_revision: 7,
+               metadata: %{"designed_by" => "jidoka-harness"}
+             )
+
+    assert %Release{} = result.release
+    assert result.state.status == "frozen"
+    assert result.audit["status"] == "frozen"
+    assert result.audit["proposal_revision"] == 1
+    assert result.audit["diagnostics"] == []
+    assert result.audit["release"]["id"] == result.release.id
+    assert {:ok, _json} = Jason.encode(result.audit)
+  end
+
   test "a Release detects changes to frozen content" do
     definition = Fixtures.root_definition()
 
@@ -136,6 +157,8 @@ defmodule Jido.UI.BuilderTest do
     assert document["catalog_digest"] == release.catalog_digest
     assert Enum.all?(Map.keys(document), &is_binary/1)
     assert {:ok, ^release} = Release.decode(document)
+    assert {:ok, ^release, definition} = Release.open(document, catalog: Fixtures.catalog())
+    assert definition == Fixtures.root_definition()
 
     assert {:ok, json} = Release.encode_json(release)
     assert {:ok, ^release} = Release.decode_json(json)
@@ -204,6 +227,9 @@ defmodule Jido.UI.BuilderTest do
 
     assert {:error, %Jido.UI.Error{code: :invalid_options}} =
              Release.freeze(Fixtures.root_definition(), [:not_a_keyword])
+
+    assert {:error, %Jido.UI.Error{code: :invalid_options}} =
+             Release.open(%{"type" => "jido.ui.release", "vsn" => 1}, [:not_a_keyword])
   end
 
   defp call(ref, signal, context) do

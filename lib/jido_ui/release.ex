@@ -64,9 +64,9 @@ defmodule Jido.UI.Release do
   def new(attrs) when is_list(attrs), do: attrs |> Map.new() |> new()
 
   def new(attrs) when is_map(attrs) and not is_struct(attrs) do
-    case Zoi.parse(@attrs_schema, attrs) do
-      {:ok, parsed} -> parsed |> then(&struct!(__MODULE__, &1)) |> validate()
-      {:error, issues} -> invalid(:invalid_release, "Release is invalid", %{issues: issues})
+    with {:ok, release} <- parse_attrs(attrs),
+         {:ok, release, _definition} <- validate_parsed_with_definition(release, []) do
+      {:ok, release}
     end
   end
 
@@ -84,15 +84,7 @@ defmodule Jido.UI.Release do
   @doc "Checks the Release document, Catalog identity, and content digest."
   @spec validate(term()) :: {:ok, t()} | {:error, Exception.t()}
   def validate(%__MODULE__{} = release) do
-    with {:ok, release} <- parse(release),
-         :ok <- JSON.validate(release.document, [:document]),
-         :ok <- JSON.validate(release.source, [:source]),
-         :ok <- JSON.validate(release.metadata, [:metadata]),
-         {:ok, definition} <- decode_definition(release.document),
-         :ok <- matching_definition(release, definition),
-         :ok <- matching_digest(release) do
-      {:ok, release}
-    end
+    with {:ok, release, _definition} <- validate_with_definition(release, []), do: {:ok, release}
   end
 
   def validate(value), do: invalid(:invalid_release, "Expected a Release", %{value: value})
@@ -115,25 +107,33 @@ defmodule Jido.UI.Release do
 
   @doc "Decodes and verifies one portable Release document."
   @spec decode(map()) :: {:ok, t()} | {:error, Exception.t()}
-  def decode(%{"type" => @document_type, "vsn" => @document_vsn} = document) do
-    with :ok <- exact_wire_keys(document) do
-      new(%{
-        id: document["id"],
-        digest: document["digest"],
-        application_id: document["application_id"],
-        build_id: document["build_id"],
-        catalog: document["catalog"],
-        catalog_digest: document["catalog_digest"],
-        definition_version: document["definition_version"],
-        document: document["document"],
-        source: document["source"],
-        metadata: document["metadata"]
-      })
+  def decode(document) do
+    with {:ok, release, _definition} <- open(document), do: {:ok, release}
+  end
+
+  @doc "Opens one portable Release and returns its verified Definition."
+  @spec open(map(), keyword()) ::
+          {:ok, t(), Definition.t()} | {:error, Exception.t()}
+  def open(document, opts \\ [])
+
+  def open(%{"type" => @document_type, "vsn" => @document_vsn} = document, opts)
+      when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      with :ok <- exact_wire_keys(document),
+           {:ok, release} <- parse_attrs(wire_attrs(document)),
+           {:ok, release, definition} <- validate_parsed_with_definition(release, opts) do
+        {:ok, release, definition}
+      end
+    else
+      invalid(:invalid_options, "Release options must be a keyword list", %{options: opts})
     end
   end
 
-  def decode(value) do
-    invalid(:invalid_release_document, "Release document is invalid", %{value: value})
+  def open(value, opts) do
+    invalid(:invalid_release_document, "Release document is invalid", %{
+      value: value,
+      options: opts
+    })
   end
 
   @doc "Decodes and verifies one JSON Release document."
@@ -158,11 +158,8 @@ defmodule Jido.UI.Release do
 
   def definition(%__MODULE__{} = release, opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      with {:ok, release} <- validate(release),
-           {:ok, definition} <- decode_definition(release.document),
-           {:ok, definition} <- maybe_validate_catalog(release, definition, opts) do
-        {:ok, definition}
-      end
+      with {:ok, _release, definition} <- validate_with_definition(release, opts),
+           do: {:ok, definition}
     else
       invalid(:invalid_options, "Release options must be a keyword list", %{options: opts})
     end
@@ -189,7 +186,7 @@ defmodule Jido.UI.Release do
          {:ok, build_id} <- required_option(opts, :build_id),
          {:ok, catalog} <- required_catalog(opts),
          {:ok, definition} <- Jido.UI.define(definition, catalog: catalog),
-         {:ok, catalog_digest} <- Catalog.digest(catalog),
+         catalog_digest <- catalog.digest,
          source <- Keyword.get(opts, :source, %{}),
          metadata <- Keyword.get(opts, :metadata, %{}),
          :ok <- JSON.validate(source, [:source]),
@@ -217,6 +214,31 @@ defmodule Jido.UI.Release do
     case Zoi.parse(@schema, release) do
       {:ok, release} -> {:ok, release}
       {:error, issues} -> invalid(:invalid_release, "Release is invalid", %{issues: issues})
+    end
+  end
+
+  defp parse_attrs(attrs) do
+    case Zoi.parse(@attrs_schema, attrs) do
+      {:ok, parsed} -> {:ok, struct!(__MODULE__, parsed)}
+      {:error, issues} -> invalid(:invalid_release, "Release is invalid", %{issues: issues})
+    end
+  end
+
+  defp validate_with_definition(release, opts) do
+    with {:ok, release} <- parse(release) do
+      validate_parsed_with_definition(release, opts)
+    end
+  end
+
+  defp validate_parsed_with_definition(release, opts) do
+    with :ok <- JSON.validate(release.document, [:document]),
+         :ok <- JSON.validate(release.source, [:source]),
+         :ok <- JSON.validate(release.metadata, [:metadata]),
+         {:ok, definition} <- decode_definition(release.document),
+         :ok <- matching_definition(release, definition),
+         :ok <- matching_digest(release),
+         {:ok, definition} <- maybe_validate_catalog(release, definition, opts) do
+      {:ok, release, definition}
     end
   end
 
@@ -281,7 +303,7 @@ defmodule Jido.UI.Release do
   end
 
   defp maybe_validate_catalog(_release, definition, opts) when opts == [],
-    do: Definition.validate(definition)
+    do: {:ok, definition}
 
   defp maybe_validate_catalog(release, definition, opts) do
     case Keyword.get(opts, :catalog) do
@@ -290,9 +312,8 @@ defmodule Jido.UI.Release do
 
       catalog ->
         with {:ok, catalog} <- Catalog.resolve(catalog),
-             {:ok, digest} <- Catalog.digest(catalog),
-             :ok <- matching_catalog_digest(release, digest),
-             {:ok, definition} <- Jido.UI.define(definition, catalog: catalog) do
+             :ok <- matching_catalog_digest(release, catalog.digest),
+             {:ok, definition} <- Catalog.validate_definition(catalog, definition) do
           {:ok, definition}
         end
     end
@@ -346,6 +367,21 @@ defmodule Jido.UI.Release do
       "id" => release.id,
       "digest" => release.digest
     })
+  end
+
+  defp wire_attrs(document) do
+    %{
+      id: document["id"],
+      digest: document["digest"],
+      application_id: document["application_id"],
+      build_id: document["build_id"],
+      catalog: document["catalog"],
+      catalog_digest: document["catalog_digest"],
+      definition_version: document["definition_version"],
+      document: document["document"],
+      source: document["source"],
+      metadata: document["metadata"]
+    }
   end
 
   defp exact_wire_keys(document) do

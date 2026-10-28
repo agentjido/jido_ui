@@ -6,6 +6,35 @@
 
 Jido UI is a renderer-independent UI system for Jido V3.
 
+## Install
+
+Jido UI is not on Hex. Add the Git dependency:
+
+```elixir
+defp deps do
+  [
+    {:jido_ui, github: "agentjido/jido_ui", branch: "release/v3"}
+  ]
+end
+```
+
+Use a sibling path during Jido V3 development:
+
+```elixir
+defp deps do
+  [
+    {:jido_ui, path: "../jido_ui"}
+  ]
+end
+```
+
+Then fetch and compile it:
+
+```sh
+mix deps.get
+mix compile
+```
+
 It separates authored UI structure from Agent runtime ownership:
 
 ```text
@@ -43,9 +72,227 @@ DSL | Map | JSON
 - `Jido.UI.Surface` composes a root Region and child Regions as one view.
 - `Jido.UI.Catalog` owns component schemas and maps capability IDs to trusted
   Signal types.
+- `Jido.UI.Release` freezes one Definition for one runtime route.
+- `Jido.UI.Snapshot` freezes a set of routed Releases as one versioned UI.
+- `Jido.UI.Persistence` owns Snapshot bootstrap, activation, and recovery.
+- `Jido.UI.Persistence.Adapter` defines the small host storage contract.
+- `Jido.UI.Persistence.ETS` provides non-durable local storage.
 
 A model can write a Definition or help a Flow produce a Projection. It cannot
 select an arbitrary Signal type. Only the trusted Catalog can do this.
+
+## Dynamic application boundary
+
+Use a Snapshot when one generated UI has more than one route. A Snapshot pins
+the exact Catalog and all routed Releases under one digest:
+
+```elixir
+{:ok, snapshot} =
+  Jido.UI.Snapshot.freeze(routes,
+    application_id: "my_app/admin",
+    build_id: build_id,
+    catalog: MyApp.UICatalog,
+    source: %{"kind" => "generated"}
+  )
+
+{:ok, document} = Jido.UI.Snapshot.encode(snapshot)
+```
+
+The host application owns these items:
+
+- the database resources and migrations;
+- the active, last-good, and golden Snapshot pointers;
+- the approved data resources and actions;
+- generation policy, model calls, repair, and approval;
+- the LiveView routes and product components.
+
+`jido_ui` owns these items:
+
+- portable Definition, Release, Snapshot, Region, and Surface values;
+- digest and Catalog checks;
+- interaction routing to trusted Signal types;
+- renderer contracts and the LiveView adapter.
+
+Keep Ash and Ecto outside this package. An Ash host can implement
+`Jido.UI.Persistence.Adapter` with its own Resources:
+
+```elixir
+defmodule MyApp.UIPersistence.Ash do
+  @behaviour Jido.UI.Persistence.Adapter
+
+  def fetch_application(config, id), do: raise("host storage")
+  def insert_application(config, attrs), do: raise("host storage")
+  def set_golden_snapshot(config, id, snapshot_id), do: raise("host storage")
+  def activate_snapshot(config, id, snapshot_id, last_good_id, expected_revision),
+    do: raise("host storage")
+  def fetch_snapshot(config, id), do: raise("host storage")
+  def insert_snapshot(config, attrs), do: raise("host storage")
+end
+```
+
+Use the built-in ETS adapter for tests and local examples:
+
+```elixir
+children = [{Jido.UI.Persistence.ETS, name: MyApp.UIMemory}]
+adapter = Jido.UI.Persistence.ETS.adapter(MyApp.UIMemory)
+
+{:ok, application} =
+  Jido.UI.Persistence.ensure_application(adapter, "my_app/admin", golden_document)
+```
+
+The ETS adapter loses all data when its process stops. Use a host adapter for
+durable storage. A shared Ash adapter can live in `ash_jido`. An application
+can keep a local Ash adapter until that integration is ready.
+
+Do not give a UI generator direct access to Ash modules. Give it a portable
+allow list that contains stable resource, action, and field IDs. The host maps
+these IDs to exact Ash Domains, Resources, and actions. Reject every ID that is
+not in this map.
+
+Use this recovery order at runtime:
+
+```text
+active Snapshot -> last-good Snapshot -> stored golden Snapshot -> code golden Snapshot
+```
+
+Validate and freeze generated UI before activation. Store application data in
+separate Resources. A UI revision or rollback must not change that data.
+
+## Application integration
+
+Use this data path in a host application:
+
+```text
+trusted Catalog + authored Definition
+                  |
+                  v
+          freeze Release once
+                  |
+                  v
+          store Release document
+                  |
+                  v
+   open -> project Agent state -> Region -> Surface
+                  |
+                  v
+          renderer adapter
+```
+
+The database stores the immutable Release document. The Jido Agent owns the
+current data and revision. LiveView renders the resulting Surface. Do not run
+the authoring or freeze path during a LiveView mount.
+
+Start with the built-in Catalog or return an application Catalog from one
+trusted module:
+
+```elixir
+defmodule MyApp.UICatalog do
+  @catalog Jido.UI.Catalog.Basic.catalog()
+
+  def catalog, do: @catalog
+end
+```
+
+Define the stable UI structure with the Spark DSL:
+
+```elixir
+defmodule MyApp.StatusView do
+  use Jido.UI,
+    name: "status",
+    catalog: MyApp.UICatalog
+
+  ui do
+    root "root"
+    node "root", "stack", children: ["title", "status"]
+    node "title", "heading", props: %{"text" => "Current state", "level" => 1}
+    node "status", "text", props: %{"text" => bind("/status")}
+  end
+end
+```
+
+Freeze the Definition as a Release. Then publish routed Releases as one
+Snapshot:
+
+```elixir
+{:ok, release} =
+  Jido.UI.Release.freeze(MyApp.StatusView.definition(),
+    application_id: "my_app/status",
+    build_id: build_id,
+    catalog: MyApp.UICatalog
+  )
+
+{:ok, snapshot} =
+  Jido.UI.Snapshot.freeze(
+    [%{id: "status", path: "/status", label: "Status", release: release}],
+    application_id: "my_app/status",
+    build_id: build_id,
+    catalog: MyApp.UICatalog,
+    source: %{"kind" => "golden"}
+  )
+
+{:ok, golden_document} = Jido.UI.Snapshot.encode(snapshot)
+
+{:ok, application} =
+  Jido.UI.Persistence.ensure_application(
+    persistence_adapter,
+    "my_app/status",
+    golden_document
+  )
+```
+
+Resolve and open the active route before projection. Persistence tries the
+active, last-good, stored golden, and code golden Snapshots in that order:
+
+```elixir
+def status_surface(application, golden_document, agent_state, agent_ref, revision) do
+  open_snapshot =
+    &Jido.UI.Snapshot.open(&1, &2, catalog: MyApp.UICatalog)
+
+  with {:ok, opened} <-
+         Jido.UI.Persistence.resolve(
+           persistence_adapter,
+           application,
+           "status",
+           golden_document,
+           open_snapshot
+         ),
+       {:ok, projection} <- Jido.UI.project(opened.definition, agent_state),
+       {:ok, region} <-
+         Jido.UI.instantiate(projection,
+           id: "status",
+           owner: agent_ref,
+           revision: revision,
+           catalog: MyApp.UICatalog
+         ),
+       {:ok, surface} <- Jido.UI.Surface.compose("status", region) do
+    {:ok, %{snapshot: opened.snapshot, surface: surface}}
+  end
+end
+```
+
+The LiveView is only an adapter:
+
+```elixir
+def mount(_params, _session, socket) do
+  with {:ok, result} <-
+         MyApp.UI.status_surface(agent_state(), agent_ref(), revision()) do
+    {:ok, assign(socket, result)}
+  end
+end
+```
+
+```heex
+<Jido.UI.LiveView.surface surface={@surface} />
+```
+
+Keep these boundaries in the host application:
+
+- The store owns database access and returns plain maps.
+- The Builder path creates and freezes Releases.
+- The runtime path opens only the active Release.
+- The Agent state and committed revision produce one Region.
+- A view service composes Regions into one Surface.
+- LiveView receives a complete Surface and does not read the database directly.
 
 ## APEX-style Builder Agent
 
@@ -109,6 +356,16 @@ boundary:
 Decode checks the wire format and the content digest. Pass the runtime Catalog
 to `Release.definition/2`. This also checks the stored Catalog digest before
 the Definition is projected.
+
+For the normal database load path, prefer the one-pass operation:
+
+```elixir
+{:ok, release, definition} =
+  Jido.UI.Release.open(document, catalog: MyApp.UICatalog)
+```
+
+Use `decode/1` and `definition/2` separately only when the caller needs the
+Release and Definition at different times.
 
 The Builder Agent uses the normal Jido persistence option. A Jidoka host can
 select the Ash adapter without adding Ash to `jido_ui`:

@@ -6,10 +6,10 @@ and JSON all produce a `Jido.UI.Definition`. Renderers consume a complete
 
 ```text
 Spark DSL ─┐
-Map ───────┼─> Definition -> Builder -> Release -> Projection
-JSON ──────┘                  Agent state               |
-                                                        v
-                          Renderer <- Surface <- Region
+Map ───────┼─> Definition -> Builder -> Release -> Snapshot
+JSON ──────┘                  Agent state          |         |
+                                                   |         v
+                          Renderer <- Surface <- Region <- open route
                                                Agent commit
 ```
 
@@ -24,28 +24,37 @@ runtime artifacts. It does not put application logic in a database.
 | Application | `application_id` |
 | Page metadata | `Jido.UI.Definition` draft |
 | Shared Components | Trusted `Jido.UI.Catalog` |
-| Export or deployment | Immutable `Jido.UI.Release` |
+| Page export | Immutable `Jido.UI.Release` |
+| Application version | Immutable routed `Jido.UI.Snapshot` |
 | Session state | Domain Agent state |
 | Show Page | Release to Projection to Region to Surface |
 | Accept Page | Interaction to Signal to Agent transition |
 
 The Builder Agent is the control point. A Jidoka harness can call a model and
 submit a complete candidate. The Builder validates the candidate, keeps repair
-diagnostics, freezes valid content, stores releases, and moves the active
-release pointer. The harness packet includes a JSON Schema for the complete
-candidate. A renderer never sees an editable draft.
+diagnostics, and freezes valid content. The host groups routed Releases in a
+Snapshot and moves the active Snapshot pointer. The harness packet includes a
+JSON Schema for the complete candidate. A renderer never sees an editable
+draft.
 
 ## Persistence boundary
 
-`jido_ui` uses normal Jido Agent persistence. It does not depend on Ash or
-select a storage system. A host can use `AshJido.Persistence.Adapter` for the
-Builder Agent. This stores the complete Builder state and its releases through
-the existing Jido persistence contract. Ash-specific Resource and Domain code
-stays in `ash_jido`.
+`jido_ui` does not depend on Ash, Ecto, or a Repo. Builder Agents use normal
+Jido Agent persistence. A host can use `AshJido.Persistence.Adapter` for that
+Agent state.
+
+Published UI uses `Jido.UI.Persistence` for bootstrap, activation, and fallback
+recovery. Database implementations follow `Jido.UI.Persistence.Adapter`. The
+built-in `Jido.UI.Persistence.ETS` adapter supports tests and non-durable local
+use. Ash Resources, Domains, migrations, and authorization stay in the host
+application or a separate integration package. `jido_ui` does not supply
+migrations.
 
 `Jido.UI.Release.encode/1` and `decode/1` are the direct database and message
-boundary. The wire document has string keys, exact fields, a deterministic
-content digest, and the digest of the exact Catalog used at freeze time.
+boundary for one route. `Jido.UI.Snapshot.encode/1` and `decode/1` are the
+boundary for one routed application version. Both wire documents have string
+keys, exact fields, deterministic content digests, and the digest of the exact
+Catalog used at freeze time.
 
 ## Package rules
 
@@ -107,7 +116,7 @@ content digest, and the digest of the exact Catalog used at freeze time.
 | `Jido.UI.DSL.Compiler` | Lowers Spark entities through `Jido.UI.define/2` | Internal. Do not add a second validation path. |
 | `Jido.UI.Authoring.Codec` | Jido Authoring document codec | Keep isolated from the core model. |
 
-### Builder and release
+### Builder and publishing
 
 | Module | Role | Decision |
 | --- | --- | --- |
@@ -117,6 +126,11 @@ content digest, and the digest of the exact Catalog used at freeze time.
 | `Jido.UI.Builder.FreezeFlow` | Freezes and stores one valid release | Keep freeze and store in one Agent turn. |
 | `Jido.UI.Builder.State` | Draft status, diagnostics, releases, and active pointer | Persist through normal Jido Agent persistence. |
 | `Jido.UI.Release` | Content-verified immutable Definition and Catalog artifact | Use its strict wire format at storage boundaries. Never mutate a release. |
+| `Jido.UI.Snapshot` | Content-verified set of routed Releases | Use one Snapshot for one published application version. |
+| `Jido.UI.Snapshot.Route` | Stable route ID, path, label, and Release | Keep route metadata portable and renderer-independent. |
+| `Jido.UI.Persistence` | Snapshot bootstrap, activation, preview, and fallback recovery | Keep portable lifecycle policy in the core package. |
+| `Jido.UI.Persistence.Adapter` | Atomic database operation contract | Keep database code, Resources, and migrations outside `jido_ui`. |
+| `Jido.UI.Persistence.ETS` | Non-durable local adapter | Use for tests, examples, and local processes. |
 
 ### Rendering
 

@@ -18,6 +18,12 @@ defmodule Jido.UI.CatalogTest do
     assert {:ok, digest} = Catalog.digest(catalog)
     assert byte_size(digest) == 64
     assert {:ok, ^digest} = Catalog.digest(catalog)
+    assert catalog.document == document
+    assert catalog.digest == digest
+
+    changed = %{catalog | id: "changed/v1"}
+    assert {:ok, changed_digest} = Catalog.digest(changed)
+    refute changed_digest == digest
   end
 
   test "a Catalog rejects missing and non-Zoi component schemas" do

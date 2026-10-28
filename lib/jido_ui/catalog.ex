@@ -9,13 +9,15 @@ defmodule Jido.UI.Catalog do
   alias Jido.UI.{Binding, Definition, Error, JSON, Region}
   alias Jido.UI.Catalog.Capability
 
-  @enforce_keys [:id, :components, :capabilities]
-  defstruct [:id, :components, :capabilities]
+  @enforce_keys [:id, :components, :capabilities, :document, :digest]
+  defstruct [:id, :components, :capabilities, :document, :digest]
 
   @type t :: %__MODULE__{
           id: String.t(),
           components: %{required(String.t()) => Zoi.schema()},
-          capabilities: %{required(String.t()) => Capability.t()}
+          capabilities: %{required(String.t()) => Capability.t()},
+          document: map(),
+          digest: String.t()
         }
 
   @doc "Creates one trusted Catalog."
@@ -26,9 +28,19 @@ defmodule Jido.UI.Catalog do
       when is_binary(id) and byte_size(id) > 0 and is_map(components) and
              not is_struct(components) and is_map(capabilities) and not is_struct(capabilities) do
     with :ok <- component_names(components),
-         :ok <- component_schemas(components),
-         {:ok, capabilities} <- normalize_capabilities(capabilities) do
-      {:ok, %__MODULE__{id: id, components: components, capabilities: capabilities}}
+         {:ok, component_documents} <- component_documents(components),
+         {:ok, capabilities} <- normalize_capabilities(capabilities),
+         document <- catalog_document(id, component_documents, capabilities),
+         :ok <- JSON.validate(document),
+         {:ok, digest} <- JSON.digest(document) do
+      {:ok,
+       %__MODULE__{
+         id: id,
+         components: components,
+         capabilities: capabilities,
+         document: document,
+         digest: digest
+       }}
     end
   end
 
@@ -49,7 +61,7 @@ defmodule Jido.UI.Catalog do
     end
   end
 
-  @doc "Resolves a Catalog value, module, or built-in ID."
+  @doc "Resolves a Catalog value, trusted compiled module, or built-in ID."
   @spec resolve(t() | module() | String.t()) :: {:ok, t()} | {:error, Error.t()}
   def resolve(%__MODULE__{} = catalog) do
     new(catalog.id, catalog.components, catalog.capabilities)
@@ -57,7 +69,13 @@ defmodule Jido.UI.Catalog do
 
   def resolve(module) when is_atom(module) do
     if Code.ensure_loaded?(module) and function_exported?(module, :catalog, 0) do
-      resolve(module.catalog())
+      case module.catalog() do
+        %__MODULE__{} = catalog ->
+          {:ok, catalog}
+
+        value ->
+          invalid(:invalid_catalog, "Catalog module returned an invalid value", %{catalog: value})
+      end
     else
       invalid(:unknown_catalog, "Catalog module does not export catalog/0", %{catalog: module})
     end
@@ -78,36 +96,13 @@ defmodule Jido.UI.Catalog do
   @doc "Returns the portable Catalog document used for identity and persistence."
   @spec document(t() | module()) :: {:ok, map()} | {:error, Error.t()}
   def document(catalog) do
-    with {:ok, catalog} <- resolve(catalog),
-         {:ok, components} <- component_documents(catalog.components) do
-      capabilities =
-        Map.new(catalog.capabilities, fn {id, capability} ->
-          {id,
-           %{
-             "id" => capability.id,
-             "event" => capability.event,
-             "input" => capability.input,
-             "accepts" => capability.accepts,
-             "risk" => Atom.to_string(capability.risk)
-           }}
-        end)
-
-      document = %{
-        "type" => "jido.ui.catalog",
-        "vsn" => 1,
-        "id" => catalog.id,
-        "components" => components,
-        "capabilities" => capabilities
-      }
-
-      with :ok <- JSON.validate(document), do: {:ok, document}
-    end
+    with {:ok, catalog} <- resolve(catalog), do: {:ok, catalog.document}
   end
 
   @doc "Returns the SHA-256 identity of one portable Catalog document."
   @spec digest(t() | module()) :: {:ok, String.t()} | {:error, Error.t()}
   def digest(catalog) do
-    with {:ok, document} <- document(catalog), do: JSON.digest(document)
+    with {:ok, catalog} <- resolve(catalog), do: {:ok, catalog.digest}
   end
 
   @doc "Returns one trusted capability."
@@ -161,13 +156,6 @@ defmodule Jido.UI.Catalog do
     end
   end
 
-  defp component_schemas(components) do
-    case component_documents(components) do
-      {:ok, _documents} -> :ok
-      {:error, _error} = error -> error
-    end
-  end
-
   defp component_documents(components) do
     Enum.reduce_while(components, {:ok, %{}}, fn {id, schema}, {:ok, result} ->
       case component_document(id, schema) do
@@ -175,6 +163,28 @@ defmodule Jido.UI.Catalog do
         {:error, _error} = error -> {:halt, error}
       end
     end)
+  end
+
+  defp catalog_document(id, components, capabilities) do
+    capabilities =
+      Map.new(capabilities, fn {capability_id, capability} ->
+        {capability_id,
+         %{
+           "id" => capability.id,
+           "event" => capability.event,
+           "input" => capability.input,
+           "accepts" => capability.accepts,
+           "risk" => Atom.to_string(capability.risk)
+         }}
+      end)
+
+    %{
+      "type" => "jido.ui.catalog",
+      "vsn" => 1,
+      "id" => id,
+      "components" => components,
+      "capabilities" => capabilities
+    }
   end
 
   defp component_document(id, schema) do

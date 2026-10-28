@@ -101,8 +101,13 @@ defmodule JidoUI.MixProject do
           Jido.UI.Builder.Agent,
           Jido.UI.Builder.FreezeFlow,
           Jido.UI.Builder.ProposeFlow,
-          Jido.UI.Builder.State,
-          Jido.UI.Release
+          Jido.UI.Builder.State
+        ],
+        Publishing: [
+          Jido.UI.Release,
+          Jido.UI.Snapshot,
+          Jido.UI.Snapshot.Route,
+          Jido.UI.Persistence
         ],
         Renderers: [
           Jido.UI.Renderer,
