@@ -40,8 +40,8 @@ draft.
 ## Persistence boundary
 
 `jido_ui` does not depend on Ash, Ecto, or a Repo. Builder Agents use normal
-Jido Agent persistence. A host can use `AshJido.Persistence.Adapter` for that
-Agent state.
+Jido instance persistence. A host adapter must implement the current
+`Jido.Persistence.Store` contract. External adapter compatibility is not tested.
 
 Published UI uses `Jido.UI.Persistence` for bootstrap, activation, and fallback
 recovery. Database implementations follow `Jido.UI.Persistence.Adapter`. The
@@ -63,11 +63,11 @@ Catalog used at freeze time.
 2. A support module lives below the value or adapter that owns it.
 3. The Spark DSL is a compile-time input adapter. It is not the canonical
    model.
-4. Definitions contain no LiveView classes, Agent references, or Signal
+4. Definitions contain no LiveView classes, Agent Addresses, or Signal
    types.
 5. A Catalog is trusted application data. Authored Intent values refer to
    stable capability IDs only.
-6. A Region gets its Agent reference and revision only after an Agent state
+6. A Region gets its Agent Address and revision only after an Agent state
    commit.
 
 ## Module roles
@@ -114,7 +114,7 @@ Catalog used at freeze time.
 | `Jido.UI.DSL.Intent` | Spark draft Intent | Internal. Lower to `Jido.UI.Intent`. |
 | `Jido.UI.DSL.Helpers` | Portable `bind/1` and `region/1` value helpers | Internal. These are values, not declarations. |
 | `Jido.UI.DSL.Compiler` | Lowers Spark entities through `Jido.UI.define/2` | Internal. Do not add a second validation path. |
-| `Jido.UI.Authoring.Codec` | Jido Authoring document codec | Keep isolated from the core model. |
+| `Jido.UI.Authoring.Codec` | Jido Codec document codec | Keep isolated from the core model. |
 
 ### Builder and publishing
 

@@ -28,6 +28,22 @@ defp deps do
 end
 ```
 
+This branch uses consolidated Jido at commit
+`c5852ce01d3426b25cde1913c53fbfd4401598de`. Jido owns Action, Signal, and AI.
+Do not add separate `jido_action`, `jido_signal`, or `jido_ai` providers.
+The package uses Zoi 0.19. It does not need a direct Runic dependency.
+
+This is a breaking runtime migration. Replace `Jido.Agent.Ref` with
+`Jido.Agent.Address`. Create durable Agents with `Jido.create_agent/4`, then
+activate them with `Jido.activate_agent/3`. Calls return `TurnResult`; read
+committed state with `Jido.AgentServer.snapshot/2`. Use `agent_revision` for
+Region revisions. The persistence revision is a separate storage value.
+Definition, Release, and Snapshot wire formats stay at version 1.
+
+The Git dependency is reproducible and portable. Hex publication is blocked
+while this package needs a Git dependency. See
+[the migration record](docs/jido-v3-migration.md) for checks and limits.
+
 Then fetch and compile it:
 
 ```sh
@@ -52,7 +68,7 @@ DSL | Map | JSON
    Agent commits
         |
         v
-      Region  <--- Agent.Ref and revision
+      Region  <--- Agent.Address and revision
         |
         v
       Surface <--- topology of Agent-owned Regions
@@ -67,8 +83,8 @@ DSL | Map | JSON
 - `Jido.UI.Definition` is portable authored structure. It has Nodes, data
   bindings, and stable Intent capability IDs.
 - `Jido.UI.Projection` combines a Definition with Agent state. A Flow can
-  produce it. It has no Agent reference or revision.
-- `Jido.UI.Region` adds the trusted Agent reference and committed revision.
+  produce it. It has no Agent Address or revision.
+- `Jido.UI.Region` adds the trusted Agent Address and committed revision.
 - `Jido.UI.Surface` composes a root Region and child Regions as one view.
 - `Jido.UI.Catalog` owns component schemas and maps capability IDs to trusted
   Signal types.
@@ -323,15 +339,19 @@ context = Jido.UI.Builder.catalog_context!(MyApp.UICatalog)
     source_state_revision: revision
   })
 
-{:ok, builder, _directives} =
-  Jido.call(MyApp.Jido, builder_ref, signal, context: context)
+{:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
+  Jido.call(MyApp.Jido, builder_address, signal, context: context)
+{:ok, server} = Jido.resolve_agent(MyApp.Jido, builder_address)
+%{agent: builder} = Jido.AgentServer.snapshot(server)
 
 packet = Jido.UI.Builder.authoring_packet!(builder.state, MyApp.UICatalog)
 candidate = jidoka_harness.(packet)
 
 {:ok, signal} = Jido.UI.Builder.propose_signal(candidate)
-{:ok, builder, _directives} =
-  Jido.call(MyApp.Jido, builder_ref, signal, context: context)
+{:ok, %Jido.AgentServer.TurnResult{status: :committed}} =
+  Jido.call(MyApp.Jido, builder_address, signal, context: context)
+{:ok, server} = Jido.resolve_agent(MyApp.Jido, builder_address)
+%{agent: builder} = Jido.AgentServer.snapshot(server)
 ```
 
 Repeat the last three lines while `builder.state.status == "invalid"`. When
@@ -367,23 +387,27 @@ For the normal database load path, prefer the one-pass operation:
 Use `decode/1` and `definition/2` separately only when the caller needs the
 Release and Definition at different times.
 
-The Builder Agent uses the normal Jido persistence option. A Jidoka host can
-select the Ash adapter without adding Ash to `jido_ui`:
+The Builder Agent uses the Jido instance persistence profile. A host selects
+one Store and codec for all Agents in that instance. This package tests the
+core ETS Store. External adapters must implement the current
+`Jido.Persistence.Store` contract before use:
 
 ```elixir
-persistence =
-  {AshJido.Persistence.Adapter,
-   resource: MyApp.JidoStore,
-   domain: MyApp.Automation}
-
-Jido.start_agent_ref(MyApp.Jido, builder_ref, Jido.UI.Builder.Agent,
-  persistence: persistence,
-  persistence_mode: :create
-)
+{:ok, _instance} =
+  Jido.start(name: MyApp.Jido, namespace: "my_app/ui",
+    persistence: {Jido.Persistence.ETS, table: :my_app_ui_agents})
+{:ok, builder_address} = Jido.agent_address(MyApp.Jido, "builder")
+{:ok, ^builder_address} =
+  Jido.create_agent(MyApp.Jido, builder_address, Jido.UI.Builder.Agent)
+{:ok, server} = Jido.activate_agent(MyApp.Jido, builder_address)
+:ok = Jido.AgentServer.await_ready(server)
 ```
 
-This keeps the package direction simple: `jido_ui` uses Jido core, and
-`ash_jido` supplies the optional database adapter.
+The core ETS Store loses data when the BEAM stops. Use a durable Store for
+restart recovery. Do not pass per-Agent persistence options. An Address is an
+identity value; it does not prove authorization. The host must authorize each
+interaction. A snapshot after a call can include a later concurrent Turn.
+Serialize writers when one exact Turn result must map to one UI view.
 
 ## DSL
 
@@ -436,16 +460,16 @@ definition = MyApp.WorkspaceView.definition()
     catalog: Jido.UI.Catalog.Basic
   )
 
-registry = Jido.Authoring.Registry.new!(%{})
+catalog = Jido.Catalog.new!([])
 
 {:ok, document} =
-  Jido.Authoring.encode(definition,
+  Jido.Codec.encode(definition,
     codec: Jido.UI.Authoring.Codec,
-    registry: registry
+    catalog: catalog
   )
 ```
 
-Applications can register `Jido.UI.Authoring.Codec` through normal Jido discovery.
+Applications can register `Jido.UI.Authoring.Codec` through normal Jido Discovery.
 
 ## Flow production
 

@@ -116,7 +116,7 @@ defmodule JidoUIDemo.Factory do
     root =
       Jido.UI.instantiate!(root_projection,
         id: "session",
-        owner: Jido.Agent.Ref.new!(namespace: "demo/tea", id: "session-agent"),
+        owner: Jido.Agent.Address.new!(namespace: "demo/tea", id: "session-agent"),
         revision: root_revision,
         catalog: catalog
       )
@@ -124,7 +124,7 @@ defmodule JidoUIDemo.Factory do
     brew =
       Jido.UI.instantiate!(brew_projection,
         id: "brew",
-        owner: Jido.Agent.Ref.new!(namespace: "demo/tea", id: "brew-agent"),
+        owner: Jido.Agent.Address.new!(namespace: "demo/tea", id: "brew-agent"),
         revision: brew_revision,
         catalog: catalog
       )

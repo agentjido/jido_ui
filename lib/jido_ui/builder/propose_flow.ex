@@ -10,12 +10,12 @@ defmodule Jido.UI.Builder.ProposeFlow do
     output_schema: State.schema()
 
   flow do
-    step "record", candidate <- input(:candidate), inline: [context: context] do
-      Builder.record_draft(candidate, context)
+    step "record", [candidate <- input(:candidate), ctx <- context()] do
+      Builder.record_draft(candidate, ctx)
     end
 
-    step "validate", state <- result("record", :state), inline: [context: context] do
-      Builder.validate_draft(state, context)
+    step "validate", [state <- result("record", :state), ctx <- context()] do
+      Builder.validate_draft(state, ctx)
     end
 
     output(result("validate", :state))

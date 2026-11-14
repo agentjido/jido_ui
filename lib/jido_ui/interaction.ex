@@ -75,9 +75,9 @@ defmodule Jido.UI.Interaction do
   def validate(value),
     do: invalid(:invalid_interaction, "Expected an Interaction", %{value: value})
 
-  @doc "Returns the owning Agent reference and application Signal."
+  @doc "Returns the owning Agent Address and application Signal."
   @spec route(t(), Surface.t(), keyword()) ::
-          {:ok, Jido.Agent.Ref.t(), Jido.Signal.t()} | {:error, Exception.t()}
+          {:ok, Jido.Agent.Address.t(), Jido.Signal.t()} | {:error, Exception.t()}
   def route(%__MODULE__{} = interaction, %Surface{} = surface, opts \\ []) do
     with {:ok, interaction} <- validate(interaction),
          {:ok, surface} <- Surface.validate(surface),

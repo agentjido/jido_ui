@@ -86,7 +86,7 @@ defmodule Jido.UI do
 
   @doc "Routes one UI interaction to the Agent that owns its Region."
   @spec route(Interaction.t(), Surface.t(), keyword()) ::
-          {:ok, Jido.Agent.Ref.t(), Jido.Signal.t()} | {:error, Exception.t()}
+          {:ok, Jido.Agent.Address.t(), Jido.Signal.t()} | {:error, Exception.t()}
   defdelegate route(interaction, surface, opts \\ []), to: Interaction
 
   defmacro __using__(opts) do

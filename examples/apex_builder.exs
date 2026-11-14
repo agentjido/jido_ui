@@ -59,16 +59,18 @@ defmodule JidoUI.Examples.ApexBuilder do
   @persistence {Jido.Persistence.ETS, table: :jido_ui_apex_builder_example}
 
   def run(harness \\ &Harness.propose/1) when is_function(harness, 1) do
-    {:ok, _jido} = Jido.start(name: @instance, namespace: "examples/jido_ui/apex-builder")
+    {:ok, _jido} =
+      Jido.start(
+        name: @instance,
+        namespace: "examples/jido_ui/apex-builder",
+        persistence: @persistence
+      )
 
     try do
-      {:ok, ref} = Jido.agent_ref(@instance, "builder-#{unique_id()}")
+      {:ok, ref} = Jido.agent_address(@instance, "builder-#{unique_id()}")
 
-      {:ok, server} =
-        Jido.start_agent_ref(@instance, ref, BuilderAgent,
-          persistence: @persistence,
-          persistence_mode: :create
-        )
+      {:ok, ref} = Jido.create_agent(@instance, ref, BuilderAgent)
+      {:ok, server} = Jido.activate_agent(@instance, ref)
 
       :ok = AgentServer.await_ready(server)
       context = Builder.catalog_context!(Basic)
@@ -82,21 +84,21 @@ defmodule JidoUI.Examples.ApexBuilder do
           source_state_revision: 12
         })
 
-      {:ok, started, _directives} = Jido.call(@instance, ref, start_signal, context: context)
+      {:ok, started} = call(ref, start_signal, context)
 
       first_packet = Builder.authoring_packet!(started.state, Basic)
       {:ok, first_signal} = first_packet |> harness.() |> Builder.propose_signal()
-      {:ok, rejected, _directives} = Jido.call(@instance, ref, first_signal, context: context)
+      {:ok, rejected} = call(ref, first_signal, context)
 
       repair_packet = Builder.authoring_packet!(rejected.state, Basic)
       {:ok, repair_signal} = repair_packet |> harness.() |> Builder.propose_signal()
-      {:ok, valid, _directives} = Jido.call(@instance, ref, repair_signal, context: context)
+      {:ok, valid} = call(ref, repair_signal, context)
 
       {:ok, freeze_signal} = Builder.freeze_signal(%{"designed_by" => "jidoka-harness"})
-      {:ok, frozen, _directives} = Jido.call(@instance, ref, freeze_signal, context: context)
+      {:ok, frozen} = call(ref, freeze_signal, context)
 
       {:ok, activate_signal} = Builder.activate_signal()
-      {:ok, active, _directives} = Jido.call(@instance, ref, activate_signal, context: context)
+      {:ok, active} = call(ref, activate_signal, context)
 
       release = active.state.releases[active.state.active_release_id]
 
@@ -111,6 +113,15 @@ defmodule JidoUI.Examples.ApexBuilder do
       }
     after
       Jido.stop(@instance)
+    end
+  end
+
+  # Read state only after the Turn has committed. This example has one writer.
+  defp call(address, signal, context) do
+    with {:ok, %Jido.AgentServer.TurnResult{status: :committed}} <-
+           Jido.call(@instance, address, signal, context: context),
+         {:ok, server} <- Jido.resolve_agent(@instance, address) do
+      {:ok, AgentServer.snapshot(server).agent}
     end
   end
 

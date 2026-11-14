@@ -76,6 +76,26 @@ defmodule Jido.UI.RuntimeTest do
              Interaction.route(interaction, surface)
   end
 
+  test "Region ownership uses an exact Address and rejects malformed identity" do
+    owner = Jido.Agent.Address.new!(namespace: "test/ui", partition: "tenant-1", id: "worker")
+    assert {:ok, document} = Jido.Agent.Address.to_map(owner)
+    assert {:ok, ^owner} = Jido.Agent.Address.from_map(document)
+
+    assert {:ok, region} =
+             Jido.UI.instantiate(Fixtures.root_projection(),
+               owner: owner,
+               revision: 0,
+               catalog: Fixtures.catalog()
+             )
+
+    assert region.owner == owner
+    assert region.owner.partition == "tenant-1"
+
+    assert {:error, _} = Jido.UI.Region.new(%{region | owner: %{owner | id: ""}})
+    assert {:error, _} = Jido.UI.Region.new(Map.put(Map.from_struct(region), :owner, [:bad]))
+    assert {:error, _} = Jido.UI.Region.new([:bad])
+  end
+
   test "a Projector cannot choose the trusted owner or revision" do
     agent = JidoUITest.Agent.instantiate!(id: "workspace-1")
 

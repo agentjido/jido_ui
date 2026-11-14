@@ -11,18 +11,15 @@ defmodule Jido.UI.BuilderTest do
 
   setup do
     start_supervised!(
-      {Jido, name: @instance, namespace: "test/jido_ui/builder"},
+      {Jido, name: @instance, namespace: "test/jido_ui/builder", persistence: @persistence},
       id: @instance
     )
 
     id = "builder-#{System.unique_integer([:positive, :monotonic])}"
-    {:ok, ref} = Jido.agent_ref(@instance, id)
+    {:ok, ref} = Jido.agent_address(@instance, id)
 
-    {:ok, server} =
-      Jido.start_agent_ref(@instance, ref, BuilderAgent,
-        persistence: @persistence,
-        persistence_mode: :create
-      )
+    {:ok, ref} = Jido.create_agent(@instance, ref, BuilderAgent)
+    {:ok, server} = Jido.activate_agent(@instance, ref)
 
     :ok = AgentServer.await_ready(server)
 
@@ -41,14 +38,14 @@ defmodule Jido.UI.BuilderTest do
         source_state_revision: 7
       })
 
-    assert {:ok, started, _directives} = call(context.ref, start_signal, builder_context)
+    assert {:ok, started} = call(context.ref, start_signal, builder_context)
     assert started.state.status == "drafting"
     assert started.state.active_release_id == nil
 
     invalid = candidate(%{})
     {:ok, propose_signal} = Builder.propose_signal(invalid)
 
-    assert {:ok, rejected, _directives} = call(context.ref, propose_signal, builder_context)
+    assert {:ok, rejected} = call(context.ref, propose_signal, builder_context)
     assert rejected.state.status == "invalid"
     assert rejected.state.proposal_revision == 1
     assert [%{"code" => "invalid_component_props"}] = rejected.state.diagnostics
@@ -67,14 +64,14 @@ defmodule Jido.UI.BuilderTest do
     valid = candidate(%{"label" => "Continue", "variant" => "primary"})
     {:ok, propose_signal} = Builder.propose_signal(valid)
 
-    assert {:ok, accepted, _directives} = call(context.ref, propose_signal, builder_context)
+    assert {:ok, accepted} = call(context.ref, propose_signal, builder_context)
     assert accepted.state.status == "valid"
     assert accepted.state.proposal_revision == 2
     assert accepted.state.diagnostics == []
     assert accepted.state.definition["type"] == "jido.ui.definition"
 
     {:ok, freeze_signal} = Builder.freeze_signal(%{"designed_by" => "jidoka-harness"})
-    assert {:ok, frozen, _directives} = call(context.ref, freeze_signal, builder_context)
+    assert {:ok, frozen} = call(context.ref, freeze_signal, builder_context)
 
     assert frozen.state.status == "frozen"
     assert %Release{} = release = frozen.state.release
@@ -86,12 +83,12 @@ defmodule Jido.UI.BuilderTest do
     assert definition.nodes["continue"].props["label"] == "Continue"
 
     {:ok, activate_signal} = Builder.activate_signal()
-    assert {:ok, activated, _directives} = call(context.ref, activate_signal, builder_context)
+    assert {:ok, activated} = call(context.ref, activate_signal, builder_context)
     assert activated.state.active_release_id == release.id
 
     assert {:ok, persisted, persisted_revision} =
              Jido.Persistence.load_agent_with_revision(
-               @persistence,
+               @instance,
                BuilderAgent,
                context.ref.id,
                instance: @instance
@@ -100,6 +97,16 @@ defmodule Jido.UI.BuilderTest do
     assert persisted_revision >= 5
     assert persisted.state.active_release_id == release.id
     assert persisted.state.releases[release.id] == release
+
+    committed = AgentServer.snapshot(context.server)
+    assert :ok = Jido.stop_agent(@instance, context.server)
+    assert {:ok, restored_server} = Jido.activate_agent(@instance, context.ref)
+    restored = AgentServer.snapshot(restored_server)
+    assert restored.agent.state == committed.agent.state
+    assert restored.agent_revision == committed.agent_revision
+    assert restored.agent_address == context.ref
+    assert restored.durability == :durable
+    assert restored.agent_activation_id != committed.agent_activation_id
   end
 
   test "the one-shot Builder lifecycle returns a frozen Release and portable audit", context do
@@ -233,7 +240,14 @@ defmodule Jido.UI.BuilderTest do
   end
 
   defp call(ref, signal, context) do
-    Jido.call(@instance, ref, signal, context: context)
+    with {:ok, %Jido.AgentServer.TurnResult{status: :committed} = turn} <-
+           Jido.call(@instance, ref, signal, context: context),
+         {:ok, server} <- Jido.resolve_agent(@instance, ref) do
+      snapshot = AgentServer.snapshot(server)
+      assert snapshot.agent_revision == turn.agent_revision
+      assert snapshot.persistence_revision == turn.persistence_revision
+      {:ok, snapshot.agent}
+    end
   end
 
   defp candidate(button_props) do

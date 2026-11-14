@@ -14,7 +14,7 @@ Signal envelope.
 - Keep `Jido.UI.Surface` portable and independent from Phoenix.
 - Treat one Agent as the state boundary for one Region.
 - A Surface can compose Regions from one root Agent topology.
-- Route a Region action to its owning `Jido.Agent.Ref`.
+- Route a Region action to its owning `Jido.Agent.Address`.
 - Keep renderer-specific values inside renderer namespaces.
 - Use stable string IDs for surfaces, nodes, actions, and catalog components.
 - Validate package-owned boundaries with Zoi.

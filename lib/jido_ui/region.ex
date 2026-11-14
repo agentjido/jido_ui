@@ -6,7 +6,7 @@ defmodule Jido.UI.Region do
 
   @fields %{
     id: Zoi.string() |> Zoi.min(1),
-    owner: Zoi.struct(Jido.Agent.Ref),
+    owner: Zoi.struct(Jido.Agent.Address),
     revision: Zoi.integer() |> Zoi.min(0),
     definition: Zoi.struct(Definition),
     nodes: Zoi.map(Zoi.string() |> Zoi.min(1), Zoi.struct(Node)) |> Zoi.default(%{}),
@@ -28,7 +28,12 @@ defmodule Jido.UI.Region do
   @doc "Creates one Agent-owned Region."
   @spec new(t() | map() | keyword()) :: {:ok, t()} | {:error, Exception.t()}
   def new(%__MODULE__{} = region), do: validate(region)
-  def new(attrs) when is_list(attrs), do: attrs |> Map.new() |> new()
+
+  def new(attrs) when is_list(attrs) do
+    if Keyword.keyword?(attrs),
+      do: attrs |> Map.new() |> new(),
+      else: invalid(:invalid_region, "Region attributes must be a keyword list", %{})
+  end
 
   def new(attrs) when is_map(attrs) and not is_struct(attrs) do
     with {:ok, attrs} <- normalize_owner(attrs),
@@ -55,7 +60,7 @@ defmodule Jido.UI.Region do
   @spec validate(term()) :: {:ok, t()} | {:error, Exception.t()}
   def validate(%__MODULE__{} = region) do
     with {:ok, region} <- parse(region),
-         {:ok, _owner} <- Jido.Agent.Ref.validate(region.owner),
+         {:ok, _owner} <- Jido.Agent.Address.validate(region.owner),
          {:ok, _definition} <- Definition.validate(region.definition),
          :ok <- JSON.validate(region.data, [:data]),
          :ok <- JSON.validate(region.metadata, [:metadata]),
@@ -91,11 +96,11 @@ defmodule Jido.UI.Region do
     key = key_for(attrs, :owner)
 
     case Map.fetch(attrs, key) do
-      {:ok, %Jido.Agent.Ref{}} ->
+      {:ok, %Jido.Agent.Address{}} ->
         {:ok, attrs}
 
       {:ok, owner} ->
-        with {:ok, owner} <- Jido.Agent.Ref.new(owner), do: {:ok, Map.put(attrs, key, owner)}
+        with {:ok, owner} <- Jido.Agent.Address.new(owner), do: {:ok, Map.put(attrs, key, owner)}
 
       :error ->
         {:ok, attrs}

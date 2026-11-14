@@ -144,9 +144,7 @@ defmodule Jido.UI.Builder do
            {:ok, goal} <- builder_option(opts, :goal),
            {:ok, catalog} <- builder_catalog(opts),
            {:ok, agent} <-
-             Agent.instantiate(
-               id: Keyword.get(opts, :agent_id, "ui-builder-#{Jido.generate_id()}")
-             ),
+             Agent.instantiate(id: Keyword.get(opts, :agent_id, "ui-builder-#{unique_id()}")),
            context <- catalog_context!(catalog),
            {:ok, start_signal} <-
              Agent.start_signal(
@@ -157,7 +155,7 @@ defmodule Jido.UI.Builder do
                  source: Keyword.get(opts, :source, %{}),
                  source_state_revision: Keyword.get(opts, :source_state_revision)
                },
-               id: Keyword.get(opts, :build_id, Jido.generate_id())
+               id: Keyword.get(opts, :build_id, unique_id())
              ),
            {:ok, started, _directives} <- Agent.cmd(agent, start_signal, context: context),
            {:ok, propose_signal} <- propose_signal(candidate),
@@ -382,16 +380,16 @@ defmodule Jido.UI.Builder do
   end
 
   defp encode_definition(%Definition{} = definition) do
-    Jido.Authoring.encode(definition,
+    Jido.Codec.encode(definition,
       codec: Codec,
-      registry: Jido.Authoring.Registry.new!(%{})
+      catalog: Jido.Catalog.new!([])
     )
   end
 
   defp decode_definition(document) do
-    case Jido.Authoring.decode(document,
+    case Jido.Codec.decode(document,
            codec: Codec,
-           registry: Jido.Authoring.Registry.new!(%{})
+           catalog: Jido.Catalog.new!([])
          ) do
       {:ok, %Definition{} = definition} ->
         {:ok, definition}
@@ -619,4 +617,6 @@ defmodule Jido.UI.Builder do
   defp invalid(code, message, details) do
     {:error, Error.new(code, message, details: details)}
   end
+
+  defp unique_id, do: :crypto.strong_rand_bytes(16) |> Base.url_encode64(padding: false)
 end

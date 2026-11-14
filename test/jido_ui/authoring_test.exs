@@ -5,22 +5,33 @@ defmodule Jido.UI.AuthoringTest do
   alias Jido.UI.Authoring.Codec
   alias JidoUITest.Fixtures
 
-  test "Definition JSON uses the shared Jido Authoring entry point" do
+  test "Definition JSON uses the shared Jido Codec entry point" do
     definition = Fixtures.root_definition()
-    registry = Jido.Authoring.Registry.new!(%{})
+    catalog = Jido.Catalog.new!([])
 
     assert {:ok, document} =
-             Jido.Authoring.encode(definition, codec: Codec, registry: registry)
+             Jido.Codec.encode(definition, codec: Codec, catalog: catalog)
 
     assert document["type"] == "jido.ui.definition"
     assert document["intents"]["continue"]["capability"] == "workspace.continue"
     refute Map.has_key?(document["intents"]["continue"], "event")
 
     assert {:ok, decoded} =
-             Jido.Authoring.decode(document, codec: Codec, registry: registry)
+             Jido.Codec.decode(document, codec: Codec, catalog: catalog)
 
     assert %Definition{} = decoded
     assert decoded == definition
+  end
+
+  test "the current Codec returns issues for malformed Definition documents" do
+    opts = [codec: Codec, catalog: Jido.Catalog.new!([])]
+    assert {:ok, document} = Jido.Codec.encode(Fixtures.root_definition(), opts)
+    malformed = put_in(document, ["nodes", "title", "children"], "invalid")
+
+    assert {:error, [%Jido.Codec.Issue{code: :invalid_document}]} =
+             Jido.Codec.decode(malformed, opts)
+
+    assert {:error, [%Jido.Codec.Issue{} | _]} = Jido.Codec.decode(%{"type" => "bad"}, opts)
   end
 
   test "the default Jido Flow produces a Projection" do

@@ -32,15 +32,11 @@ defmodule JidoUI.MixProject do
 
   defp deps do
     [
-      {:jido, path: "../jido", override: true},
-      {:jido_action, path: "../jido_action", override: true},
-      {:jido_signal, path: "../jido_signal", override: true},
-      {:runic, "~> 0.1.0-alpha.12", override: true},
+      {:jido, github: "agentjido/jido", ref: "c5852ce01d3426b25cde1913c53fbfd4401598de"},
       {:jason, "~> 1.4"},
       {:spark, "~> 2.7"},
-      {:zoi, "~> 0.18.11"},
+      {:zoi, "~> 0.19.0"},
       {:phoenix_live_view, "~> 1.2.0"},
-      {:bandit, "~> 1.0", only: [:dev, :test]},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]
   end
@@ -57,7 +53,14 @@ defmodule JidoUI.MixProject do
 
   defp package do
     [
-      files: ["lib", "mix.exs", "README.md", "ARCHITECTURE.md", "LICENSE"],
+      files: [
+        "lib",
+        "mix.exs",
+        "README.md",
+        "ARCHITECTURE.md",
+        "LICENSE",
+        "docs/jido-v3-migration.md"
+      ],
       maintainers: ["Mike Hostetler"],
       licenses: ["Apache-2.0"],
       links: %{
@@ -72,7 +75,7 @@ defmodule JidoUI.MixProject do
       main: "readme",
       source_ref: "v#{@version}",
       source_url: @source_url,
-      extras: ["README.md", "ARCHITECTURE.md", "LICENSE"],
+      extras: ["README.md", "ARCHITECTURE.md", "LICENSE", "docs/jido-v3-migration.md"],
       skip_undefined_reference_warnings_on: ["ARCHITECTURE.md"],
       groups_for_modules: [
         "Surface Model": [

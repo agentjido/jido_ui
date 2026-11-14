@@ -53,7 +53,7 @@ defmodule JidoUI.Examples.Lifecycle.TeaAgent do
 
   state do
     schema(
-      Zoi.object(%{
+      Jido.Joi.object(%{
         step: Zoi.integer() |> Zoi.min(0) |> Zoi.default(0),
         history: Zoi.list(Zoi.string()) |> Zoi.default([])
       })
@@ -92,7 +92,7 @@ defmodule JidoUI.Examples.Lifecycle.RuntimeProjection do
       Jido.UI.instantiate!(projection,
         id: "tea-session",
         owner: owner,
-        revision: snapshot.state_version,
+        revision: snapshot.agent_revision,
         catalog: Catalog.catalog()
       )
 
@@ -131,7 +131,7 @@ end
 defmodule JidoUI.Examples.Lifecycle.Example do
   @moduledoc false
 
-  alias Jido.Agent.Ref
+  alias Jido.Agent.Address
   alias Jido.AgentServer
   alias Jido.UI.Builder
   alias Jido.UI.Builder.Agent, as: BuilderAgent
@@ -143,7 +143,7 @@ defmodule JidoUI.Examples.Lifecycle.Example do
   @observer JidoUI.Examples.Lifecycle.Observer
 
   def run do
-    {:ok, _jido} = Jido.start(name: @instance, namespace: @namespace)
+    {:ok, _jido} = Jido.start(name: @instance, namespace: @namespace, persistence: @persistence)
     register_observer!()
 
     try do
@@ -152,17 +152,11 @@ defmodule JidoUI.Examples.Lifecycle.Example do
       tea_ref = ref!("tea-#{run_id}")
       dispatch = {:named, target: {:name, @observer}}
 
-      {:ok, builder_server} =
-        Jido.start_agent_ref(@instance, builder_ref, BuilderAgent,
-          persistence: @persistence,
-          persistence_mode: :create
-        )
+      {:ok, builder_ref} = Jido.create_agent(@instance, builder_ref, BuilderAgent)
+      {:ok, builder_server} = Jido.activate_agent(@instance, builder_ref)
 
-      {:ok, tea_server} =
-        Jido.start_agent_ref(@instance, tea_ref, TeaAgent,
-          persistence: @persistence,
-          persistence_mode: :create
-        )
+      {:ok, tea_ref} = Jido.create_agent(@instance, tea_ref, TeaAgent)
+      {:ok, tea_server} = Jido.activate_agent(@instance, tea_ref)
 
       :ok = AgentServer.await_ready(builder_server)
       :ok = AgentServer.await_ready(tea_server)
@@ -175,40 +169,40 @@ defmodule JidoUI.Examples.Lifecycle.Example do
           application_id: "examples/tea-session",
           goal: "Guide one user through the current tea session",
           catalog: Catalog.catalog().id,
-          source: %{"owner" => Ref.to_map!(tea_ref)},
-          source_state_revision: initial_tea.state_version
+          source: %{"owner" => Address.to_map!(tea_ref)},
+          source_state_revision: initial_tea.agent_revision
         })
 
-      {:ok, started, _directives} =
-        Jido.call(@instance, builder_ref, start_signal, context: builder_context)
+      {:ok, started} =
+        call(builder_ref, start_signal, builder_context)
 
       invalid_candidate = candidate(started.state.build["id"], %{"variant" => "primary"})
       {:ok, propose_signal} = Builder.propose_signal(invalid_candidate)
 
-      {:ok, rejected, _directives} =
-        Jido.call(@instance, builder_ref, propose_signal, context: builder_context)
+      {:ok, rejected} =
+        call(builder_ref, propose_signal, builder_context)
 
       repaired_candidate =
         put_in(invalid_candidate, ["nodes", "advance", "props", "label"], "Continue")
 
       {:ok, propose_signal} = Builder.propose_signal(repaired_candidate)
 
-      {:ok, _valid, _directives} =
-        Jido.call(@instance, builder_ref, propose_signal, context: builder_context)
+      {:ok, _valid} =
+        call(builder_ref, propose_signal, builder_context)
 
       {:ok, freeze_signal} = Builder.freeze_signal(%{"designed_by" => "static-example"})
 
-      {:ok, _frozen, _directives} =
-        Jido.call(@instance, builder_ref, freeze_signal, context: builder_context)
+      {:ok, _frozen} =
+        call(builder_ref, freeze_signal, builder_context)
 
       {:ok, activate_signal} = Builder.activate_signal()
 
-      {:ok, builder, _directives} =
-        Jido.call(@instance, builder_ref, activate_signal, context: builder_context)
+      {:ok, builder} =
+        call(builder_ref, activate_signal, builder_context)
 
       {:ok, persisted_builder, persisted_builder_revision} =
         Jido.Persistence.load_agent_with_revision(
-          @persistence,
+          @instance,
           BuilderAgent,
           builder_ref.id,
           instance: @instance
@@ -222,7 +216,7 @@ defmodule JidoUI.Examples.Lifecycle.Example do
         Events.dispatch(
           "runtime.projected",
           %{
-            "agent_revision" => initial_tea.state_version,
+            "agent_revision" => initial_tea.agent_revision,
             "release_id" => release.id
           },
           dispatch
@@ -242,8 +236,8 @@ defmodule JidoUI.Examples.Lifecycle.Example do
           dispatch
         )
 
-      {:ok, _tea, _directives} =
-        Jido.call(@instance, owner, signal, context: %{lifecycle_dispatch: dispatch})
+      {:ok, _tea} =
+        call(owner, signal, %{lifecycle_dispatch: dispatch})
 
       next_tea = AgentServer.snapshot(tea_server)
       next_surface = RuntimeProjection.surface(release, next_tea, tea_ref)
@@ -253,7 +247,7 @@ defmodule JidoUI.Examples.Lifecycle.Example do
         Events.dispatch(
           "runtime.projected",
           %{
-            "agent_revision" => next_tea.state_version,
+            "agent_revision" => next_tea.agent_revision,
             "release_id" => release.id
           },
           dispatch
@@ -320,8 +314,17 @@ defmodule JidoUI.Examples.Lifecycle.Example do
     }
   end
 
+  # Read state only after the Turn has committed. This example has one writer.
+  defp call(address, signal, context) do
+    with {:ok, %Jido.AgentServer.TurnResult{status: :committed}} <-
+           Jido.call(@instance, address, signal, context: context),
+         {:ok, server} <- Jido.resolve_agent(@instance, address) do
+      {:ok, AgentServer.snapshot(server).agent}
+    end
+  end
+
   defp ref!(id) do
-    {:ok, ref} = Jido.agent_ref(@instance, id)
+    {:ok, ref} = Jido.agent_address(@instance, id)
     ref
   end
 

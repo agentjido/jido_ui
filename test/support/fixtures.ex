@@ -24,11 +24,11 @@ defmodule JidoUITest.Fixtures do
   end
 
   def root_owner do
-    Jido.Agent.Ref.new!(namespace: "test/ui", id: "workspace-1")
+    Jido.Agent.Address.new!(namespace: "test/ui", id: "workspace-1")
   end
 
   def child_owner do
-    Jido.Agent.Ref.new!(namespace: "test/ui", id: "worker-1")
+    Jido.Agent.Address.new!(namespace: "test/ui", id: "worker-1")
   end
 
   def root_definition do
@@ -150,7 +150,7 @@ defmodule JidoUITest.Agent do
   use Jido.Agent, name: "ui_test_agent"
 
   state do
-    schema(Zoi.object(%{label: Zoi.string() |> Zoi.default("Test")}))
+    schema(Jido.Joi.object(%{label: Zoi.string() |> Zoi.default("Test")}))
   end
 end
 

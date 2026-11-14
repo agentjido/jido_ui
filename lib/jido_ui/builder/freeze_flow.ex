@@ -10,12 +10,12 @@ defmodule Jido.UI.Builder.FreezeFlow do
     output_schema: State.schema()
 
   flow do
-    step "freeze", metadata <- input(:metadata), inline: [context: context] do
-      Builder.freeze_release(metadata, context)
+    step "freeze", [metadata <- input(:metadata), ctx <- context()] do
+      Builder.freeze_release(metadata, ctx)
     end
 
-    step "store", state <- result("freeze", :state), inline: [context: context] do
-      Builder.store_release(state, context)
+    step "store", [state <- result("freeze", :state), ctx <- context()] do
+      Builder.store_release(state, ctx)
     end
 
     output(result("store", :state))

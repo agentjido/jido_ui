@@ -1,19 +1,25 @@
 defmodule Jido.UI.Authoring.Codec do
-  @moduledoc "Jido Authoring JSON codec for canonical UI Definitions."
+  @moduledoc "Versioned JSON codec for canonical UI Definitions."
 
-  alias Jido.Authoring.Issue
+  alias Jido.Codec.Issue
   alias Jido.UI.{Child, Definition, Error, Intent, Node}
+
+  @behaviour Jido.Codec.Contract
 
   @document_type "jido.ui.definition"
   @vsn 1
 
-  @doc false
-  def __jido_authoring_codec__ do
-    %{type: @document_type, vsn: @vsn, encoder: Definition}
-  end
+  @impl true
+  def type, do: @document_type
 
-  @doc false
-  def encode_document(%Definition{} = definition, _registry) do
+  @impl true
+  def version, do: @vsn
+
+  @impl true
+  def target, do: Definition
+
+  @impl true
+  def encode(%Definition{} = definition, _catalog) do
     with {:ok, definition} <- Definition.validate(definition) do
       {:ok,
        %{
@@ -32,12 +38,12 @@ defmodule Jido.UI.Authoring.Codec do
     end
   end
 
-  def encode_document(value, _registry) do
+  def encode(value, _catalog) do
     {:error, Error.new(:invalid_definition, "Expected a Definition", details: %{value: value})}
   end
 
-  @doc false
-  def decode_document(%{"type" => @document_type, "vsn" => @vsn} = document, _registry) do
+  @impl true
+  def decode(%{"type" => @document_type, "vsn" => @vsn} = document, _catalog) do
     with {:ok, nodes} <- decode_map(document["nodes"], &decode_node/1),
          {:ok, intents} <- decode_map(document["intents"] || %{}, &decode_intent/1),
          {:ok, definition} <-
@@ -58,7 +64,7 @@ defmodule Jido.UI.Authoring.Codec do
     end
   end
 
-  def decode_document(document, _registry) do
+  def decode(document, _catalog) do
     {:error,
      [
        Issue.new(:invalid_document, [], "UI Definition document is invalid",
@@ -140,6 +146,10 @@ defmodule Jido.UI.Authoring.Codec do
       {:ok, values} -> {:ok, Enum.reverse(values)}
       error -> error
     end
+  end
+
+  defp decode_list(value, _decoder) do
+    {:error, Error.new(:invalid_document, "Expected a document list", details: %{value: value})}
   end
 
   defp issue(error) do

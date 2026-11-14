@@ -1,28 +1,29 @@
 defmodule Jido.UI.Builder.State do
   @moduledoc "The persistent state owned by one UI Builder Agent."
 
+  alias Jido.Joi
   alias Jido.UI.Release
 
   @statuses ["idle", "drafting", "invalid", "valid", "frozen"]
 
-  @schema Zoi.object(
+  @schema Joi.object(
             %{
-              status: Zoi.enum(@statuses) |> Zoi.default("idle"),
-              build: Zoi.map() |> Zoi.default(%{}),
-              proposal_revision: Zoi.integer() |> Zoi.min(0) |> Zoi.default(0),
-              draft: Zoi.map() |> Zoi.default(%{}),
-              definition: Zoi.map() |> Zoi.nullable() |> Zoi.default(nil),
-              diagnostics: Zoi.list(Zoi.map()) |> Zoi.default([]),
-              release: Zoi.struct(Release) |> Zoi.nullable() |> Zoi.default(nil),
+              status: Joi.enum(@statuses) |> Joi.default("idle"),
+              build: Joi.map() |> Joi.default(%{}),
+              proposal_revision: Joi.integer() |> Joi.min(0) |> Joi.default(0),
+              draft: Joi.map() |> Joi.default(%{}),
+              definition: Joi.map() |> Joi.nullable() |> Joi.default(nil),
+              diagnostics: Joi.list(Joi.map()) |> Joi.default([]),
+              release: Joi.struct(Release) |> Joi.nullable() |> Joi.default(nil),
               releases:
-                Zoi.map(Zoi.string() |> Zoi.min(1), Zoi.struct(Release)) |> Zoi.default(%{}),
-              active_release_id: Zoi.string() |> Zoi.nullable() |> Zoi.default(nil)
+                Joi.map(Joi.string() |> Joi.min(1), Joi.struct(Release)) |> Joi.default(%{}),
+              active_release_id: Joi.string() |> Joi.nullable() |> Joi.default(nil)
             },
             unrecognized_keys: :error
           )
 
   @doc "Returns the Builder Agent state schema."
-  @spec schema() :: Zoi.schema()
+  @spec schema() :: Joi.schema()
   def schema, do: @schema
 
   @doc "Returns the supported draft lifecycle states."

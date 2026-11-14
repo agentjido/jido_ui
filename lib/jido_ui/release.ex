@@ -3,7 +3,7 @@ defmodule Jido.UI.Release do
   An immutable, content-verified UI Definition artifact.
 
   A Release is the runtime form of a Builder draft. It keeps the canonical
-  Jido Authoring document, the exact Catalog identity, and the source data
+  Jido Codec document, the exact Catalog identity, and the source data
   needed to explain the build. `encode/1` is the durable database boundary.
   """
 
@@ -260,7 +260,7 @@ defmodule Jido.UI.Release do
   end
 
   defp encode_definition(definition) do
-    case Jido.Authoring.encode(definition, codec: Codec, registry: registry()) do
+    case Jido.Codec.encode(definition, codec: Codec, catalog: catalog()) do
       {:ok, document} ->
         {:ok, document}
 
@@ -270,7 +270,7 @@ defmodule Jido.UI.Release do
   end
 
   defp decode_definition(document) do
-    case Jido.Authoring.decode(document, codec: Codec, registry: registry()) do
+    case Jido.Codec.decode(document, codec: Codec, catalog: catalog()) do
       {:ok, %Definition{} = definition} ->
         {:ok, definition}
 
@@ -394,7 +394,7 @@ defmodule Jido.UI.Release do
     end
   end
 
-  defp registry, do: Jido.Authoring.Registry.new!(%{})
+  defp catalog, do: Jido.Catalog.new!([])
 
   defp invalid(code, message, details) do
     {:error, Error.new(code, message, details: details)}

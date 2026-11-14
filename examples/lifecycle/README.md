@@ -20,3 +20,9 @@ runtime events.
 
 The first candidate is intentionally invalid. The example harness adds the
 missing button label and submits a second proposal. No AI model is used.
+
+The instance selects the core ETS Store. The example creates durable Agent
+records, then activates them by Address. ETS records survive activation stops
+in the same BEAM. They do not survive a BEAM restart. Calls must return a
+committed `Jido.AgentServer.TurnResult` before the example reads a Snapshot.
+The Region revision comes from `Snapshot.agent_revision`.
