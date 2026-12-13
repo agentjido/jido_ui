@@ -2,18 +2,20 @@
 
 > [!WARNING]
 > **Development has moved to [Jidoka UI](https://github.com/agentjido/jidoka_ui).**
-> This standalone experiment is unsupported and has no Hex release.
-> We will keep this repository open until the existing applications migrate.
+> This standalone repository is for historical reference. There was no Hex release.
 >
-> The `main` branch of Jidoka UI provides both `Jido.UI` and `Jidoka.UI`.
-> The `v0.6.0` tag predates this change. Keep your current Git pin until
-> you can test the switch. Remove `:jido_ui` when you switch to the combined
-> `:jidoka_ui` dependency so that only one package provides `Jido.UI`.
-> Follow the [migration and rollback guide](https://github.com/agentjido/jidoka_ui/blob/main/docs/guides/programmable-ui.md#choose-a-provider).
+> Replace `:jido_ui` with `:jidoka_ui` and use `Jidoka.UI` for components and
+> programmable UI. Change `Jido.UI.Catalog` to `Jidoka.UI.SurfaceCatalog`.
+> `Jidoka.UI.Catalog` lists component owners and support levels.
+> Keep existing v1 documents, catalog IDs and event names.
+>
+> Use [revision 9b68365](https://github.com/agentjido/jidoka_ui/commit/9b683654ddd866cb4c8d575aed03ba65ae54b2c0)
+> or a compatible successor. The `v0.6.0` tag predates the combined API.
+> Follow the [migration and rollback guide](https://github.com/agentjido/jidoka_ui/blob/9b683654ddd866cb4c8d575aed03ba65ae54b2c0/docs/guides/programmable-ui.md#choose-a-provider).
 
-Jido UI is a renderer-independent UI system for Jido V3.
+The following documentation describes the original Jido UI API for Jido V3.
 
-## Install
+## Original installation
 
 This example shows the Git dependency for the standalone package.
 
