@@ -1,14 +1,21 @@
 # Jido UI
 
 > [!WARNING]
-> Jido UI is an unsupported experiment. It has no support or stability
-> guarantees. Use it at your own risk.
+> **Development has moved to [Jidoka UI](https://github.com/agentjido/jidoka_ui).**
+> This standalone experiment is unsupported and has no Hex release.
+> We will keep this repository open until the existing applications migrate.
+>
+> The `main` branch of Jidoka UI provides both `Jido.UI` and `Jidoka.UI`.
+> The `v0.6.0` tag predates this change. Keep your current Git pin until
+> you can test the switch. Remove `:jido_ui` when you switch to the combined
+> `:jidoka_ui` dependency so that only one package provides `Jido.UI`.
+> Follow the [migration and rollback guide](https://github.com/agentjido/jidoka_ui/blob/main/docs/guides/programmable-ui.md#choose-a-provider).
 
 Jido UI is a renderer-independent UI system for Jido V3.
 
 ## Install
 
-Jido UI is not on Hex. Add the Git dependency:
+This example shows the Git dependency for the standalone package.
 
 ```elixir
 defp deps do
